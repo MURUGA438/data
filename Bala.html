@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DApp File Storage</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/web3/1.8.0/web3.min.js"></script>
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, Arial, sans-serif;
+      background: #f4f6f9;
+      color: #111;
+      display: flex;
+      justify-content: center;
+      padding: 20px;
+    }
+    .container {
+      width: 100%;
+      max-width: 700px;
+      background: #fff;
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 8px 30px rgba(0,0,0,.15);
+      display: grid;
+      gap: 20px;
+    }
+    h2 { margin: 0 0 10px; }
+    input, select {
+      padding: 10px;
+      border: 1px solid #ccc;
+      border-radius: 10px;
+      flex: 1;
+    }
+    button {
+      padding: 10px 16px;
+      border: none;
+      border-radius: 10px;
+      background: #2563eb;
+      color: #fff;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { filter: brightness(1.1); }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .file-list {
+      display: grid;
+      gap: 12px;
+    }
+    .file-item {
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .file-item span { font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>Blockchain File Storage</h2>
+
+    <div class="row">
+      <button onclick="connectToBlockchain()">Connect Wallet</button>
+      <p><strong>Wallet:</strong> <span id="walletAddress">Not connected</span></p>
+    </div>
+
+    <div class="row">
+      <input type="text" id="fileCID" placeholder="Enter File CID (IPFS Hash)" />
+      <select id="fileType">
+        <option value="text">Text</option>
+        <option value="image">Image</option>
+        <option value="video">Video</option>
+        <option value="document">Document</option>
+        <option value="audio">Audio</option>
+      </select>
+      <button onclick="uploadFile()">Upload</button>
+    </div>
+
+    <div>
+      <button onclick="loadMyFiles()">View My Files</button>
+      <div class="file-list" id="fileList"></div>
+    </div>
+  </div>
+
+  <script>
+    let web3;
+    let contract;
+    let account;
+
+    // 👉 Update with your deployed contract address
+    let contractAddress = "0xE705899e47C04f0772eB8C99F936F4e30C4a1F51";
+
+    // 👉 ABI from DecentralizedStorage.sol
+    let contractABI = [
+      {
+        "inputs": [
+          { "internalType": "string", "name": "_cid", "type": "string" },
+          { "internalType": "string", "name": "_fileType", "type": "string" }
+        ],
+        "name": "uploadFile",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "myFileCount",
+        "outputs": [{ "internalType": "uint256", "name": "", "type": "uint256" }],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [{ "internalType": "uint256", "name": "_index", "type": "uint256" }],
+        "name": "myFile",
+        "outputs": [
+          { "internalType": "string", "name": "", "type": "string" },
+          { "internalType": "string", "name": "", "type": "string" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [{ "internalType": "uint256", "name": "_index", "type": "uint256" }],
+        "name": "deleteMyFile",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      }
+    ];
+
+    async function connectToBlockchain() {
+      if (window.ethereum) {
+        web3 = new Web3(window.ethereum);
+        try {
+          const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+          account = accounts[0];
+          document.getElementById("walletAddress").innerText = account;
+          contract = new web3.eth.Contract(contractABI, contractAddress);
+          alert("Wallet Connected!");
+        } catch (error) {
+          console.error("Wallet connect error:", error);
+        }
+      } else {
+        alert("Please install MetaMask!");
+      }
+    }
+
+    async function uploadFile() {
+      if (!account) return alert("Connect wallet first!");
+      let cid = document.getElementById("fileCID").value;
+      let fileType = document.getElementById("fileType").value;
+
+      if (!cid) return alert("Enter file CID!");
+
+      try {
+        await contract.methods.uploadFile(cid, fileType).send({ from: account });
+        alert("File uploaded!");
+        document.getElementById("fileCID").value = "";
+        loadMyFiles();
+      } catch (error) {
+        console.error(error);
+        alert("Upload failed.");
+      }
+    }
+
+    async function loadMyFiles() {
+      if (!account) return alert("Connect wallet first!");
+      try {
+        let count = await contract.methods.myFileCount().call({ from: account });
+        let listDiv = document.getElementById("fileList");
+        listDiv.innerHTML = "";
+
+        for (let i = 0; i < count; i++) {
+          let file = await contract.methods.myFile(i).call({ from: account });
+          let cid = file[0];
+          let type = file[1];
+
+          let div = document.createElement("div");
+          div.className = "file-item";
+          div.innerHTML = `
+            <span>${type.toUpperCase()}: ${cid}</span>
+            <button onclick="deleteFile(${i})">Delete</button>
+          `;
+          listDiv.appendChild(div);
+        }
+      } catch (error) {
+        console.error("Error loading files:", error);
+      }
+    }
+
+    async function deleteFile(index) {
+      if (!account) return alert("Connect wallet first!");
+      try {
+        await contract.methods.deleteMyFile(index).send({ from: account });
+        alert("File deleted!");
+        loadMyFiles();
+      } catch (error) {
+        console.error("Delete error:", error);
+      }
+    }
+  </script>
+</body>
+</html>
